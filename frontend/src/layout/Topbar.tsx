@@ -10,6 +10,7 @@ import { isAnalysisPeriod, PERIODS, useAnalysisScope } from "../state/useAnalysi
 import { scopedNavigationUrl } from "../routing";
 import { useAuth } from "../auth/AuthProvider";
 import { PRIMARY_NAV } from "./Sidebar";
+import { summaryCatalogKey, summaryAccountKey } from "../lib/queryKeys";
 
 export function Topbar() {
   const navigate = useNavigate();
@@ -18,9 +19,11 @@ export function Topbar() {
   const { accountFilter, setAccountFilter } = usePreferences();
   const { period, setPeriod } = useAnalysisScope();
   const { session, logout } = useAuth();
-  const catalogQ = useQuery({ queryKey: ["summary", undefined], queryFn: () => api.getSummary() });
+  // Catalog lookup: only used to enumerate accounts for the filter.
+  const catalogQ = useQuery({ queryKey: summaryCatalogKey, queryFn: () => api.getSummary() });
   const selectedAccount = accountFilter === "all" ? undefined : accountFilter;
-  const summaryQ = useQuery({ queryKey: ["summary", selectedAccount], queryFn: () => api.getSummary(selectedAccount) });
+  // Account-scoped valuation; reuses the catalog cache when scope is "all".
+  const summaryQ = useQuery({ queryKey: summaryAccountKey(selectedAccount), queryFn: () => api.getSummary(selectedAccount) });
   const accountOptions = useMemo(() => [
     { key: "all", label: "All" },
     ...Object.keys(catalogQ.data?.by_account ?? {}).sort().map((name) => ({ key: name, label: name })),

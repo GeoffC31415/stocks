@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { api } from "../lib/api";
+import { summaryAccountKey } from "../lib/queryKeys";
 import { categoryColor } from "../lib/chartTheme";
 import { compactGbp, formatOrderDate, signedGbp, toGbp } from "../lib/formatters";
 import { scopedNavigationUrl } from "../routing";
@@ -59,7 +60,7 @@ export function Overview() {
   const { period } = useAnalysisScope();
   const account = accountFilter === "all" ? undefined : accountFilter;
   const link = (to: string) => scopedNavigationUrl(to, location.search);
-  const summaryQ = useQuery({ queryKey: ["summary", account], queryFn: () => api.getSummary(account) });
+  const summaryQ = useQuery({ queryKey: summaryAccountKey(account), queryFn: () => api.getSummary(account) });
   const perfQ = useQuery({ queryKey: ["performance", account, period], queryFn: () => api.getPerformance(account, period) });
   const attributionQ = useQuery({ queryKey: ["snapshot-attribution", accountFilter], queryFn: () => api.getSnapshotAttribution(account) });
   const summary = summaryQ.data;

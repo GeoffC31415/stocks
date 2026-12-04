@@ -11,6 +11,7 @@ import { api } from "../lib/api";
 import { AnalysisScopeContext, useAnalysisScopeUrl } from "../state/useAnalysisScope";
 import { useRouteFocus } from "../state/useRouteFocus";
 import { WorkspaceErrorBoundary } from "./WorkspaceErrorBoundary";
+import { summaryCatalogKey } from "../lib/queryKeys";
 
 const DRIP_STORAGE_KEY = "portfolio.dripThreshold";
 
@@ -30,7 +31,9 @@ export function AppShell() {
   const [dripThreshold, setDripThreshold] = useState(() =>
     storedNumber(DRIP_STORAGE_KEY, DRIP_DEFAULT),
   );
-  const accountsQ = useQuery({ queryKey: ["summary", undefined], queryFn: () => api.getSummary() });
+  // Catalog lookup: only used to enumerate accounts for scope validation,
+  // not to render account-scoped figures.
+  const accountsQ = useQuery({ queryKey: summaryCatalogKey, queryFn: () => api.getSummary() });
   const scope = useAnalysisScopeUrl(accountsQ.data ? Object.keys(accountsQ.data.by_account) : undefined);
   const accountFilter = scope.account;
   const setAccountFilter = scope.setAccount;

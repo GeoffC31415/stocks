@@ -4,6 +4,7 @@ import { HoldingDetailPanel } from "../components/HoldingDetailPanel";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { summaryAccountKey } from "../lib/queryKeys";
 import { useTargetDrift } from "../state/useTargetDrift";
 import { usePreferences } from "../state/usePreferences";
 import { HoldingsTable } from "../components/HoldingsTable";
@@ -54,7 +55,7 @@ export function Holdings() {
     enabled: (analyticsQ.data?.total_orders ?? 0) > 0,
   });
   const summaryQ = useQuery({
-    queryKey: ["summary", selectedAccount],
+    queryKey: summaryAccountKey(selectedAccount),
     queryFn: () => api.getSummary(selectedAccount),
   });
 
