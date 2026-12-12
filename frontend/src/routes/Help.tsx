@@ -75,7 +75,7 @@ export function Help() {
           <RoutineStep
             number="1"
             title="Import new files"
-            text="Open Data → Import & refresh. Preview the file first, then import it when the date and account look right."
+            text="For Barclays, check holdings and orders together in Data → Import & refresh. Use the valuation date, not the download date."
             to="/data?tab=import"
           />
           <RoutineStep
@@ -230,7 +230,7 @@ export function Help() {
           />
           <Concept
             title="External flows"
-            text="Non-DRIP buys are treated as contributions. Imported sales are treated as withdrawals because retained cash cannot be distinguished from money leaving the account."
+            text="Where a synced cash ledger is available, deposits and withdrawals determine funding. Elsewhere, non-DRIP buys and sales are proxies: sale proceeds may still be in the account."
           />
           <Concept
             title="DRIP proxy"
@@ -267,6 +267,17 @@ export function Help() {
             selected account, cash treatment, and missing coverage before comparing totals.{' '}
             <ScopedLink className={linkClass} to="/portfolio?tab=holdings">Inspect current holdings</ScopedLink>
           </Question>
+          <Question title="How do I update Barclays?">
+            Sign in at Barclays yourself. Export holdings (including cash) and orders for the same account. Use both original XLS files. Check the suggested valuation date against Barclays and edit it if needed. Preview checks the files together without saving. Check the account, total, cash, order range and position changes. For a new order label, check the proposed mapping against Barclays before accepting it. Existing order links stay intact. A disappeared holding needs review, even after a genuine sale. Never force a partial export. A successful update saves both files’ data together, not a bank login.{" "}
+            <ScopedLink className={linkClass} to="/data?tab=import">Review Barclays exports</ScopedLink>
+          </Question>
+          <Question title="How do I find the latest Barclays files?">
+            On the Barclays import form, drop a folder, or use Scan folder where available. Only original LoadDocstore XLS names in that folder are checked, not subfolders. Chrome may block Downloads itself. Use Choose XLS files to select several together, including renamed files. The browser checks workbook labels locally and suggests the most recently modified file of each type. Use Replace to override either one. The suggested valuation date comes from the holdings file’s last modification in UK time, not a date verified by Barclays. A copy or late download can change it. Use file date restores the suggestion. Changing only the orders file keeps your correction. Only the selected pair is sent when you preview.
+          </Question>
+          <Question title="How do I measure £ per day?">
+            Drag either way across the performance line, or choose observation dates. The average is the difference divided by elapsed calendar days: £240 over 12 days is £20/day. Account value includes cash movements and new accounts. Flow-adjusted uses the solid line scaled to the full period’s opening value. It is an estimate, not a forecast. Gaps are not daily observations. Selecting points does not change the headline period or the latest-snapshot comparison.{" "}
+            <ScopedLink className={linkClass} to="/portfolio?tab=performance">Measure performance</ScopedLink>
+          </Question>
           <Question title="Which return am I looking at?">
             Actual-portfolio performance uses snapshot boundaries and a flow-adjusted Modified Dietz estimate,
             not exact time-weighted return. Position gain/cost is unrealised gain against recorded book cost;
@@ -286,7 +297,7 @@ export function Help() {
             <ScopedLink className={linkClass} to="/activity?tab=orders">Inspect filtered orders</ScopedLink>
           </Question>
           <Question title="What explains the change in value?">
-            Contributions and withdrawals are observed-flow proxies. The residual after flows and reinvestment
+            Funding uses the cash ledger where available and trade estimates elsewhere. The residual after flows and reinvestment
             is not pure price effects: it may include FX, fees, missing records, timing, and valuation differences.
             Residual holding contribution is attribution, not a causal market-price decomposition.{' '}
             <ScopedLink className={linkClass} to="/activity?tab=changes">Compare source snapshots</ScopedLink>{' '}
@@ -341,10 +352,7 @@ export function Help() {
             <ScopedLink className={linkClass} to="/data?tab=classifications">Repair classifications</ScopedLink>
           </Question>
           <Question title="Are risk forecasts and look-through ready?">
-            D01–D04 remain data- and approval-gated: validated market/FX history and comparable benchmarks,
-            current-composition risk and loss analysis, separately accepted scenario assumptions, and fund
-            look-through each require evidence. Sample provider success and synthetic tests do not establish
-            full-portfolio readiness. No live refresh, backfill, or deployment is authorised by this guide.{' '}
+            Risk analysis needs enough overlapping price and currency history. A fund’s own classification is not a breakdown of its underlying holdings.{' '}
             <ScopedLink className={linkClass} to="/data?tab=settings">Review analysis settings</ScopedLink>
           </Question>
           <Question title="Why do two totals not match exactly?">
@@ -352,8 +360,7 @@ export function Help() {
             and P&L are related but not interchangeable. Whole-pound display rounding can also create a £1 visual difference.
           </Question>
           <Question title="Why does the return period start later than my order history?">
-            A portfolio return needs compatible opening and closing snapshots. For All accounts, the period starts only
-            once every included account has snapshot coverage.
+            A return needs two compatible valuations. All accounts keeps the longest available history. Each new account enters at its first observed value, not as investment gain. Older valuations are carried forward until the next update.
           </Question>
           <Question title="Why is a dividend-paying holding absent from Income?">
             Income uses DRIP-classified purchases rather than a dividend ledger. Cash dividends and declarations are not

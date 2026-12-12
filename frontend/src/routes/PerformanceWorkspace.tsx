@@ -46,8 +46,7 @@ export function PerformanceWorkspace() {
     {perfQ.data && <DrawdownEpisodes episodes={perfQ.data.drawdown_episodes ?? []} available={chain?.status === "available"} reasons={chain?.reasons} />}
     <div className="max-w-2xl"><PortfolioReturnCard summary={returnsQ.data} loading={returnsQ.isLoading}
       error={returnsQ.isError} onRetry={() => void returnsQ.refetch()} /></div>
-    <p className="text-sm text-slate-400">The views below show all recorded account history, independent of the selected performance period.
-      Raw snapshots, capital deployment and current-price reconstruction are different quantities, not interchangeable return measures.</p>
+    <h2 className="tufte-label">Account history · all dates</h2>
     <HistoryViews account={account} dripThreshold={dripThreshold} />
   </div>;
 }

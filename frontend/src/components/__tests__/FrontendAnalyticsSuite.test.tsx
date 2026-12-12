@@ -531,11 +531,11 @@ describe("PerformancePanel", () => {
       expect(screen.queryByText(/Trade-derived proxy flows/)).not.toBeInTheDocument();
       expect(screen.queryByText(/Risk-free assumption/)).not.toBeInTheDocument();
     });
-    it('keeps production metric tiles before the chart without adding an observation ledger',async()=>{
+    it('keeps the chart before the metric tiles without adding an observation ledger',async()=>{
       renderPanel(<PerformancePanel />); await screen.findByText('Performance');
       const metric=screen.getByText('Snapshot investment return');
       const chart=screen.getByRole('region',{name:'Snapshot performance chart'});
-      expect(Boolean(metric.compareDocumentPosition(chart)&Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+      expect(Boolean(chart.compareDocumentPosition(metric)&Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
       expect(screen.queryByRole('table',{name:'Exact snapshot and drawdown observations'})).not.toBeInTheDocument();
     });
     it("keys requests by shared period and account and hides old metrics while the next scope loads", async () => {
@@ -657,6 +657,92 @@ describe("PerformancePanel", () => {
       fireEvent.click(toggle);
       expect(screen.getByText("Raw account value (index, optional)")).toBeInTheDocument();
       expect(container).toBeTruthy();
+    });
+
+    it("measures the same dates for adjusted growth and account changes, without counting funding as growth", async () => {
+      const { getPerformance } = renderPanel(<PerformancePanel compact />);
+      fireEvent.click(await screen.findByRole("button", { name: "Choose dates" }));
+      const result = screen.getByRole("status", { name: "Average change" });
+      expect(result).toHaveTextContent("31 days");
+      expect(result).toHaveTextContent("Flow-adjusted £0.00/day");
+      expect(result).toHaveTextContent("Account value +£3.23/day");
+      fireEvent.click(screen.getByRole("button", { name: "Clear measurement" }));
+      expect(screen.queryByRole("status", { name: "Average change" })).not.toBeInTheDocument();
+      expect(getPerformance).toHaveBeenCalledTimes(1);
+    });
+
+    it("snaps a reverse drag to the solid curve, including a DST weekend but not a raw-only point", async () => {
+      const perf = { ...basePerf, start_value_gbp: 1000, growth_curve: [
+        { as_of_date: "2026-03-27", value_gbp: 1000, normalized_value: 100 },
+        { as_of_date: "2026-03-28", value_gbp: 900, normalized_value: 90 },
+        { as_of_date: "2026-03-30", value_gbp: 985, normalized_value: 98.5 },
+        { as_of_date: "2026-04-01", value_gbp: 1000, normalized_value: 100 },
+      ], flow_adjusted_curve: [
+        { date: "2026-03-27", index: 100 }, { date: "2026-03-30", index: 98.5 }, { date: "2026-04-01", index: 100 },
+      ] };
+      // Give ResponsiveContainer a measurable parent in jsdom.
+      vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+      const size = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 582, 224));
+      try {
+        renderPanel(<PerformancePanel />, perf);
+        await screen.findByRole("button", { name: "Choose dates" });
+      } finally {
+        vi.unstubAllGlobals();
+        size.mockRestore();
+      }
+      const plot = document.querySelector("[data-measure-plot]")!;
+      expect(plot).toBeInTheDocument();
+      vi.spyOn(plot, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 10, 500, 150));
+      const drag = (x: number) => ({ pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: 40 });
+      fireEvent.pointerDown(plot, drag(310));
+      fireEvent.pointerMove(plot, drag(110));
+      const result = screen.getByRole("status", { name: "Average change" });
+      expect(result).toHaveTextContent("3 days");
+      expect(result).toHaveTextContent("Flow-adjusted -£5.00/day");
+      fireEvent.pointerUp(plot, drag(110));
+      expect(screen.getByRole("combobox", { name: "Measure from" })).toHaveDisplayValue("27 Mar 26");
+      expect(screen.getByRole("combobox", { name: "Measure to" })).toHaveDisplayValue("30 Mar 26");
+      fireEvent.change(screen.getByRole("combobox", { name: "Measure to" }), { target: { value: "2" } });
+      expect(result).toHaveTextContent("5 days");
+      fireEvent.pointerDown(plot, drag(10));
+      fireEvent.pointerMove(plot, drag(310));
+      fireEvent.pointerCancel(plot, drag(310));
+      expect(result).toHaveTextContent("5 days");
+    });
+
+    it.each([
+      ["2026-06-03", 1000.01, "+£0.01"],
+      ["2026-06-07", 1000.57, "+£0.10"],
+      ["2026-06-07", 999.43, "-£0.10"],
+    ] as const)("rounds half pennies away from zero on both curves: %s to £%s", async (end, value, rate) => {
+      const index = value / 10;
+      renderPanel(<PerformancePanel />, { ...basePerf, start_value_gbp: 1000, end_value_gbp: value,
+        period_start: "2026-06-01", period_end: end,
+        growth_curve: [
+          { as_of_date: "2026-06-01", value_gbp: 1000, normalized_value: 100 },
+          { as_of_date: end, value_gbp: value, normalized_value: index },
+        ], flow_adjusted_curve: [{ date: "2026-06-01", index: 100 }, { date: end, index }],
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Choose dates" }));
+      const result = screen.getByRole("status", { name: "Average change" });
+      expect(result).toHaveTextContent(`Flow-adjusted ${rate}/day`);
+      expect(result).toHaveTextContent(`Account value ${rate}/day`);
+      fireEvent.click(screen.getByRole("button", { name: "About Average change" }));
+      expect(screen.getByRole("dialog")).toHaveTextContent("calendar days");
+      expect(screen.getByRole("dialog")).toHaveTextContent("£1,000.00");
+    });
+
+    it("puts the interactive chart before risk metrics, retaining disclosures and live warnings", async () => {
+      renderPanel(<PerformancePanel />, {...basePerf, flow_adjusted:{...basePerf.flow_adjusted!, notes:[
+        "Accounts with synced cash history use API deposits less withdrawals; purchases and sales are internal and are not counted again.",
+        "Snapshots skipped for adjusted returns: 1. A valuation predates funding.",
+      ]}});
+      const chart = await screen.findByRole("region", { name:"Snapshot performance chart" });
+      expect(chart.compareDocumentPosition(screen.getByText("Sharpe")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByText(/Snapshots skipped/)).toBeVisible();
+      expect(screen.getByText(/Accounts with synced cash history/)).not.toBeVisible();
+      fireEvent.click(screen.getByText("Calculation notes"));
+      expect(screen.getByText(/Accounts with synced cash history/)).toBeVisible();
     });
 
     it("switches the main chart between the index view and absolute GBP", async () => {

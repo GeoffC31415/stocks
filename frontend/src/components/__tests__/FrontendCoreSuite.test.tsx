@@ -87,8 +87,9 @@ describe("CoreAndRoutes", () => {
           expect(screen.getByText("Estimated money-weighted return")).toBeInTheDocument();
           expect(screen.getByText("+9.52%")).toBeInTheDocument();
           expect(screen.getByText(/Cumulative, not annualised/)).toBeInTheDocument();
-          expect(screen.getByText(/Modified Dietz/)).toBeInTheDocument();
-          expect(screen.getByText(/1 Jan 2025.*31 Dec 2025/)).toBeInTheDocument();
+          fireEvent.click(screen.getByRole("button", { name: "About money-weighted return" }));
+          expect(screen.getByRole("dialog")).toHaveTextContent(/Modified Dietz/);
+          expect(screen.getByRole("dialog")).toHaveTextContent(/1 Jan 2025.*31 Dec 2025/);
         });
 
         it("shows a clear unavailable state instead of inventing a return", () => {
@@ -276,7 +277,9 @@ describe("CoreAndRoutes", () => {
        expect(screen.getByText('Coverage: partial')).toBeInTheDocument();
        expect(screen.getByText('Reason: provider_failed')).toBeInTheDocument();
        expect(screen.getByText('Action: retry')).toBeInTheDocument();
-       expect(screen.getByText(/retained verified observation/)).toBeInTheDocument();
+       expect(screen.getByText(/retained verified observation/)).not.toBeVisible();
+       fireEvent.click(screen.getByText('What do the dates mean?'));
+       expect(screen.getByText(/retained verified observation/)).toBeVisible();
       });
       // Partial/no-op appear in serialized-report and confidence integration tests.
       // Success/failure endpoints guard against inferring success from legacy ok:true.
@@ -626,14 +629,14 @@ describe("WorkflowComponents", () => {
   });
 
   describe("ImportPanel", () => {
-    function show() {
+    function show(dripThreshold = 1000) {
       return render(
         <QueryClientProvider
           client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
         >
           <PreferencesContext.Provider
             value={{
-              dripThreshold: 1000,
+              dripThreshold,
               setDripThreshold: vi.fn(),
               accountFilter: "all",
               setAccountFilter: vi.fn(),
@@ -689,7 +692,7 @@ describe("WorkflowComponents", () => {
         expect(await screen.findByText(/cash: 4 new \/ 4 total/)).toBeInTheDocument();
         expect(sync).toHaveBeenCalledWith(false);
         expect(screen.queryByRole("button", { name: "Sync all accounts" })).not.toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Import Barclays XLS snapshot" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Preview Barclays update" })).toBeInTheDocument();
         expect(vi.mocked(api.syncAll)).not.toHaveBeenCalled();
         expect(vi.mocked(api.requestSync)).not.toHaveBeenCalled();
         expect(invalidate).toHaveBeenCalled();
@@ -737,7 +740,7 @@ describe("WorkflowComponents", () => {
         expect(vi.mocked(api.requestSync)).not.toHaveBeenCalled();
         expect(vi.mocked(api.syncAll)).not.toHaveBeenCalled();
         expect(invalidate).toHaveBeenCalled();
-        expect(screen.getByRole("button", { name: "Import Barclays XLS snapshot" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Preview Barclays update" })).toBeInTheDocument();
       });
 
       it.each([
@@ -760,38 +763,52 @@ describe("WorkflowComponents", () => {
         expect(screen.getByText("Refresh outcome: partial")).toBeInTheDocument();
       });
 
-      it("keeps the Barclays XLS import as a manual upload", async () => {
-        const file = new File(["portfolio"], "portfolio.xls");
-        const importXls = vi.spyOn(api, "importXls").mockResolvedValue({
-          batch: {
-            id: 2,
-            created_at: "2026-09-10T12:00:00Z",
-            as_of_date: "2026-09-10",
-            file_sha256: "barclays-hash",
-            filename: "portfolio.xls",
-            diff_summary: null,
-          },
-          summary: {},
+      it("previews two Barclays exports, requires mapping consent and discards edits before apply", async () => {
+        const stamp = { lastModified: Date.UTC(2024, 8, 9, 12) };
+        const files = [new File(["val"], "holdings.xls", stamp), new File(["orders"], "orders.xls", stamp)];
+        const send = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+          const form = options?.body as FormData;
+          expect(form.get("holdings")).toEqual(files[0]);
+          expect(form.get("orders")).toEqual(files[1]);
+          const applied = String(url).endsWith("/apply");
+          expect(form.get("as_of_date")).toBe(send.mock.calls.length === 1 ? "2024-09-10" : "2024-09-11");
+          if (applied) {
+            expect(form.get("review_id")).toEqual("reviewed");
+            expect(form.get("confirm_mapping")).toEqual("true");
+          }
+          return new Response(JSON.stringify({ account: "Demo account", order_label: "ISA", mapping_required: true,
+            previous_date: "2024-09-08", valuation_date: form.get("as_of_date"), snapshot:"imported", positions:2,
+            total_gbp:100, cash_gbp:3, completed:1, orders_imported:1, cancelled_orders:0, other_links:2,
+            changes:[], unmatched:0, applied, review_id:"reviewed" }));
         });
-        const { container } = show();
-        const fileInput = container.querySelector<HTMLInputElement>('input[type="file"][accept=".xls"]');
-        expect(fileInput).not.toBeNull();
-        fireEvent.change(fileInput!, { target: { files: [file] } });
-        const dateInput = container.querySelector<HTMLInputElement>('input[type="date"]');
-        expect(dateInput).not.toBeNull();
-        fireEvent.change(dateInput!, { target: { value: "2026-09-10" } });
-        fireEvent.click(screen.getByRole("button", { name: "Import Barclays XLS snapshot" }));
-        await waitFor(() => expect(importXls).toHaveBeenCalledWith(file, "2026-09-10", false));
-        expect(await screen.findByText("Import complete.")).toBeInTheDocument();
+        show(100.5);
+        const preview = screen.getByRole("button", { name: "Preview Barclays update" });
+        expect(preview).toBeDisabled();
+        files.forEach((file, i) => fireEvent.change(screen.getByLabelText(["Holdings XLS", "Orders XLS"][i]), { target:{ files:[file] } }));
+        expect(preview).toBeEnabled();
+        const date = screen.getByLabelText("Valuation date");
+        expect(date).toHaveValue("2024-09-09");
+        fireEvent.change(date, {target:{value:"2024-09-10"}});
+        fireEvent.click(preview);
+        expect(await screen.findByText(/2 historical orders/)).toBeVisible();
+        expect(screen.getByRole("button", {name:"Apply Barclays update"})).toBeDisabled();
+        fireEvent.change(date, {target:{value:"2024-09-11"}});
+        expect(screen.queryByRole("button", {name:"Apply Barclays update"})).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", {name:"Preview Barclays update"}));
+        fireEvent.click(await screen.findByRole("checkbox", {name:/Save the order mapping/}));
+        fireEvent.click(screen.getByRole("button", {name:"Apply Barclays update"}));
+        expect(await screen.findByText(/Barclays update saved/)).toBeVisible();
+        expect(send.mock.calls.map(([url])=>url)).toEqual(["/api/imports/barclays/preview", "/api/imports/barclays/preview", "/api/imports/barclays/apply"]);
+        expect(send.mock.calls.map(([, init]) => (init?.body as FormData).get("drip_threshold")))
+          .toEqual(["100.5", "100.5", "100.5"]);
         expect(vi.mocked(api.syncAll)).not.toHaveBeenCalled();
-        expect(vi.mocked(api.requestSync)).not.toHaveBeenCalled();
       });
 
       it("keeps the Trading 212 refresh disabled when credentials are not configured", async () => {
         vi.mocked(api.getTrading212Status).mockResolvedValue({ configured: false, account_name: "Trading 212" });
         show();
         expect(await screen.findByRole("button", { name: "Sync Trading 212" })).toBeDisabled();
-        expect(await screen.findByText(/credentials to .env/)).toBeInTheDocument();
+        expect(await screen.findByText("Trading 212 refresh is not configured.")).toBeInTheDocument();
       });
 
     });

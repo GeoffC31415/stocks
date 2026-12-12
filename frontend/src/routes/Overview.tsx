@@ -49,7 +49,7 @@ function KpiCell({
       >
         {value}
       </p>
-      {sub && <p className="num mt-1 truncate text-[11px] text-slate-400">{sub}</p>}
+      {sub && <p className="num mt-1 text-[11px] text-slate-400 [overflow-wrap:anywhere]">{sub}</p>}
     </div>
   );
 }
@@ -110,6 +110,7 @@ export function Overview() {
     .map(([name, val]) => ({
       name,
       val,
+      date: summary.scope?.valuation_dates.find(row => row.account_name === name)?.date,
       pct: summary.total_value_gbp > 0 ? (val / summary.total_value_gbp) * 100 : 0,
     }))
     .sort((a, b) => b.val - a.val);
@@ -170,7 +171,7 @@ export function Overview() {
           tone={retVal == null ? "neutral" : retVal >= 0 ? "positive" : "negative"}
           sub={
             cagrVal != null
-              ? `CAGR +${cagrVal.toFixed(1)}%${perf?.total_return_pct != null ? ` · raw +${perf.total_return_pct.toFixed(1)}%` : ""}`
+              ? `CAGR ${cagrVal.toFixed(1)}%${perf?.total_return_pct != null ? ` · raw ${perf.total_return_pct.toFixed(1)}%` : ""}`
               : windowLabel
           }
           action={<MetricInfo iconOnly brief label="Snapshot investment return" topic="totalReturn" />}
@@ -224,7 +225,6 @@ export function Overview() {
           <div>
             <PerformancePanel accountName={account} compact />
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-              <span>Flow-adjusted index (100 = start) aligned with underwater drawdown path.</span>
               <Link className="action-link" to={link("/portfolio?tab=performance")}>
                 Full performance analysis <ArrowUpRight size={11} aria-hidden="true" />
               </Link>
@@ -307,7 +307,9 @@ export function Overview() {
                 <tbody>
                   {accountRows.map((acct) => (
                     <tr key={acct.name} className="border-b border-white/[0.05] last:border-0">
-                      <td className="py-1.5 pr-2 font-medium text-slate-200">{acct.name}</td>
+                      <td className="py-1.5 pr-2 font-medium text-slate-200 [overflow-wrap:anywhere]">{acct.name}
+                        {acct.date && <span className={`num block text-[11px] ${acct.date < dates[dates.length - 1] ? "text-amber-300" : "text-slate-400"}`}>{formatOrderDate(acct.date)}</span>}
+                      </td>
                       <td className="px-2 py-1.5" aria-hidden="true">
                         <div className="h-1.5 w-full bg-white/[0.05]">
                           <div className="h-full bg-sky-400/75" style={{ width: `${(acct.pct / maxAcctPct) * 100}%` }} />

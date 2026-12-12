@@ -152,6 +152,7 @@ async def ingest_parsed_orders(
     commit: bool = True,
     projected_source_sha256: Callable[[], str] | None = None,
     manual_matching_only: bool = False,
+    match_new_only: bool = False,
 ) -> tuple[OrderImportBatch, int]:
     sha = hashlib.sha256(file_bytes).hexdigest()
     if not force:
@@ -220,7 +221,14 @@ async def ingest_parsed_orders(
 
     batch.row_count = len(new_orders)
     await session.flush()
-    if not manual_matching_only:
+    if match_new_only and not manual_matching_only:
+        # The legacy batch matcher scans *all* unlinked orders even if passed a list.
+        from app.services.matching.resolver import resolve_order
+
+        for order in new_orders:
+            await resolve_order(session, order)
+        await session.flush()
+    elif not manual_matching_only:
         await link_orders_to_instruments(session, new_orders, commit=commit)
 
     if commit:

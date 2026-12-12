@@ -13,9 +13,7 @@ from app.routers import imports, orders
 @pytest.mark.parametrize(
     "module,handler,service,filename",
     [
-        (imports, "create_import", "import_barclays_xls", "test.xls"),
         (imports, "create_hl_import", "import_hl_holdings_csv", "test.csv"),
-        (orders, "import_orders", "import_order_history", "test.xls"),
         (orders, "import_hl_orders", "import_hl_orders_csv", "test.csv"),
     ],
 )

@@ -1,7 +1,7 @@
 export const metricGlossary = {
   totalReturn: {
     definition: "Chain-linked interval Modified Dietz removes estimated external flows from each snapshot interval, then compounds those returns.",
-    limitations: "Snapshot observations are irregular. Non-DRIP buys and sales are treated as external flows; these order-derived assumptions can affect the estimate.",
+    limitations: "Without a synced cash ledger, funding uses order-derived assumptions: non-DRIP buys and sales stand in for deposits and withdrawals.",
     brief: "Estimated investment return between snapshots after allowing for money added or withdrawn.",
   },
   netExternalFlows: {
@@ -15,6 +15,10 @@ export const metricGlossary = {
   valuationDates: {
     definition: "Accounts with older snapshots keep their last recorded value until they are updated.",
     limitations: "Carried-forward values can mask changes between snapshots.",
+  },
+  averageChange: {
+    definition: "The average is the change between the selected points divided by elapsed calendar days, including weekends. Account value includes cash movements and any accounts added.",
+    limitations: "Flow-adjusted uses the solid line scaled to the full period’s opening value, not realised profit. It estimates growth after flows. Older valuations may be carried forward; this is not a daily price history.",
   },
   adjustedObservations: {
     definition: "The return skips valuations that don’t yet reflect a recorded cash movement.",
