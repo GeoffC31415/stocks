@@ -11,9 +11,9 @@ import { SyncEvidence } from "./SyncEvidence";
 import { toGbp } from "../lib/formatters";
 import { usePreferences } from "../state/usePreferences";
 import { SegmentedControl, type Segment } from "./SegmentedControl";
+import { BarclaysImport } from "./BarclaysImport";
 
-type Tab = "portfolio" | "orders";
-type BrokerSource = "barclays" | "hl";
+type Tab = "barclays" | "portfolio" | "orders";
 
 function partialSyncMessage(report: ServiceSync["last_run"]) {
   const step = report?.steps?.find(s => s.name === "Trading 212");
@@ -33,16 +33,14 @@ function partialSyncMessage(report: ServiceSync["last_run"]) {
 export function ImportPanel() {
   const queryClient = useQueryClient();
   const { dripThreshold } = usePreferences();
-  const [tab, setTab] = useState<Tab>("portfolio");
+  const [tab, setTab] = useState<Tab>("barclays");
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [asOfDate, setAsOfDate] = useState("");
   const [forceImport, setForceImport] = useState(false);
-  const [portfolioSource, setPortfolioSource] = useState<BrokerSource>("barclays");
 
   const [orderFile, setOrderFile] = useState<File | null>(null);
   const [forceOrderImport, setForceOrderImport] = useState(false);
-  const [orderSource, setOrderSource] = useState<BrokerSource>("barclays");
 
   const { data: trading212Status } = useQuery({
     queryKey: ["trading212Status"],
@@ -90,7 +88,6 @@ export function ImportPanel() {
     return () => clearTimeout(timer);
   }, [trading212ServicePending, trading212Request?.request_id]);
 
-
   const syncTrading212 = useMutation({
     mutationFn: () => api.syncTrading212(false),
     onSuccess: () => queryClient.invalidateQueries(),
@@ -109,10 +106,7 @@ export function ImportPanel() {
   }, [selectedFile, asOfDate]);
 
   const importMutation = useMutation({
-    mutationFn: () =>
-      portfolioSource === "hl"
-        ? api.importHlHoldingsCsv(selectedFile as File, asOfDate || null, forceImport)
-        : api.importXls(selectedFile as File, asOfDate || null, forceImport),
+    mutationFn: () => api.importHlHoldingsCsv(selectedFile as File, asOfDate || null, forceImport),
     onSuccess: () => {
       setSelectedFile(null);
       setAsOfDate("");
@@ -121,24 +115,21 @@ export function ImportPanel() {
   });
 
   const importOrdersMutation = useMutation({
-    mutationFn: () =>
-      orderSource === "hl"
-        ? api.importHlOrdersCsv(orderFile as File, dripThreshold, forceOrderImport)
-        : api.importOrderXls(orderFile as File, dripThreshold, forceOrderImport),
+    mutationFn: () => api.importHlOrdersCsv(orderFile as File, dripThreshold, forceOrderImport),
     onSuccess: () => {
       setOrderFile(null);
       queryClient.invalidateQueries();
     },
   });
 
-
   const segments: Segment<Tab>[] = [
-    { key: "portfolio", label: "Portfolio snapshot" },
-    { key: "orders", label: "Order history" },
+    { key: "barclays", label: "Barclays" },
+    { key: "portfolio", label: "HL holdings" },
+    { key: "orders", label: "HL orders" },
   ];
 
   return (
-    <div className="glass rounded-2xl p-6">
+    <div className="glass min-w-0 p-4">
       <div className="mb-5 flex items-center gap-2">
         <Upload size={16} className="text-aurora-cyan" />
         <h3 className="text-sm font-semibold uppercase tracking-[0.14em] text-slate-300">
@@ -150,30 +141,22 @@ export function ImportPanel() {
         layoutId="import-tab"
         value={tab}
         onChange={setTab}
-        tone={tab === "portfolio" ? "accent" : "amber"}
+        tone={tab === "orders" ? "amber" : "accent"}
         segments={segments}
       />
 
-      {tab === "portfolio" ? (
+      {tab === "barclays" ? <BarclaysImport /> : tab === "portfolio" ? (
         <div className="mt-5 space-y-3">
           <p className="text-xs leading-relaxed text-slate-500">
             Upload a portfolio snapshot. The snapshot date is where this
             import appears on charts and instrument history.
           </p>
 
-          <SourceSelect
-            value={portfolioSource}
-            onChange={(source) => {
-              setPortfolioSource(source);
-              setSelectedFile(null);
-            }}
-          />
-
           <FileDrop
             file={selectedFile}
             onChange={setSelectedFile}
             tone="accent"
-            accept={portfolioSource === "hl" ? ".csv" : ".xls"}
+            accept=".csv"
           />
 
           <div>
@@ -213,7 +196,7 @@ export function ImportPanel() {
           >
             {importMutation.isPending
               ? "Importing…"
-              : `Import ${portfolioSource === "hl" ? "HL CSV" : "Barclays XLS"} snapshot`}
+              : `Import HL CSV snapshot`}
           </button>
 
           {importMutation.isError && (
@@ -233,8 +216,6 @@ export function ImportPanel() {
             </div>
           )}
 
-
-
         </div>
       ) : (
         <div className="mt-5 space-y-3">
@@ -248,19 +229,11 @@ export function ImportPanel() {
             the topbar.
           </p>
 
-          <SourceSelect
-            value={orderSource}
-            onChange={(source) => {
-              setOrderSource(source);
-              setOrderFile(null);
-            }}
-          />
-
           <FileDrop
             file={orderFile}
             onChange={setOrderFile}
             tone="amber"
-            accept={orderSource === "hl" ? ".csv" : ".xls"}
+            accept=".csv"
           />
 
           <CheckboxRow
@@ -277,7 +250,7 @@ export function ImportPanel() {
           >
             {importOrdersMutation.isPending
               ? "Importing…"
-              : `Import ${orderSource === "hl" ? "HL CSV" : "Barclays XLS"} order history`}
+              : `Import HL CSV order history`}
           </button>
 
           {importOrdersMutation.isError && (
@@ -298,8 +271,7 @@ export function ImportPanel() {
       <section aria-labelledby="sync-trading212-heading" className="mt-5 border-t border-white/[0.06] pt-4">
         <h3 id="sync-trading212-heading" className="text-sm font-medium text-slate-200">Sync Trading 212</h3>
         <p className="my-2 text-xs text-slate-400">
-          Refreshes only Trading 212: the current portfolio, completed fills and deposits/withdrawals.
-          Barclays remains manual; upload its exports above. This read-only sync does not place trades or move money.
+          Trading 212 only · read-only. No trades or transfers.
         </p>
         <button type="button" className="btn-primary flex w-full items-center justify-center gap-2"
           onClick={() => syncStatus?.service_trigger_enabled ? requestTrading212Sync.mutate() : syncTrading212.mutate()}
@@ -308,7 +280,7 @@ export function ImportPanel() {
           {syncTrading212.isPending || requestTrading212Sync.isPending || trading212ServicePending ? "Syncing Trading 212…" : "Sync Trading 212"}
         </button>
         {!syncStatus?.service_trigger_enabled && trading212Status && !trading212Status.configured && (
-          <p className="mt-1 text-xs text-amber-400">Add the Trading 212 credentials to .env to enable sync.</p>
+          <p className="mt-1 text-xs text-amber-400">Trading 212 refresh is not configured.</p>
         )}
         {trading212ServicePending && <p role="status" className="mt-2 text-xs text-slate-400">Trading 212 request accepted; waiting for the service to finish.</p>}
         {(trading212Request?.state === "completed" || (trading212Request?.state === "failed" && trading212Request.last_run?.finished_at)) && <div role="status" className="mt-2"><SyncEvidence report={trading212Request.last_run} /></div>}
@@ -370,30 +342,6 @@ function FileDrop({
         onChange={(e) => onChange(e.target.files?.[0] ?? null)}
       />
     </label>
-  );
-}
-
-function SourceSelect({
-  value,
-  onChange,
-}: {
-  value: BrokerSource;
-  onChange: (value: BrokerSource) => void;
-}) {
-  return (
-    <div>
-      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-        Source
-      </label>
-      <select
-        value={value}
-        onChange={(event) => onChange(event.target.value as BrokerSource)}
-        className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-sm text-slate-200 focus:border-aurora-cyan/60 focus:outline-none"
-      >
-        <option value="barclays">Barclays XLS</option>
-        <option value="hl">HL CSV</option>
-      </select>
-    </div>
   );
 }
 

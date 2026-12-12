@@ -303,6 +303,7 @@ async def import_holding_snapshot(
     commit: bool = True,
     latest_observation: bool = False,
     latest_projection: SnapshotProjection | None = None,
+    rematch_history: bool = True,
 ) -> tuple[ImportBatch, dict[str, Any]]:
     if latest_observation and not force:
         accounts = {await resolve_account_name(session, row.account_name) for row in parsed_rows}
@@ -430,7 +431,9 @@ async def import_holding_snapshot(
 
     from app.services.instrument_matcher import link_orders_to_instruments
 
-    orders_linked = await link_orders_to_instruments(session, commit=commit)
+    orders_linked = (
+        await link_orders_to_instruments(session, commit=commit) if rematch_history else 0
+    )
 
     summary: dict[str, Any] = {
         "previous_batch_id": prev_batch.id if prev_batch is not None else None,

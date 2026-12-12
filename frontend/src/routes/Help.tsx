@@ -75,7 +75,7 @@ export function Help() {
           <RoutineStep
             number="1"
             title="Import new files"
-            text="Open Data → Import & refresh. Preview the file first, then import it when the date and account look right."
+            text="For Barclays, check holdings and orders together in Data → Import & refresh. Use the valuation date, not the download date."
             to="/data?tab=import"
           />
           <RoutineStep
@@ -266,6 +266,13 @@ export function Help() {
             Latest account snapshots describe current state, not live market values. Check each valuation date,
             selected account, cash treatment, and missing coverage before comparing totals.{' '}
             <ScopedLink className={linkClass} to="/portfolio?tab=holdings">Inspect current holdings</ScopedLink>
+          </Question>
+          <Question title="How do I update Barclays?">
+            Sign in at Barclays yourself. Export holdings (including cash) and orders for the same account. Use both original XLS files. Check the suggested valuation date against Barclays and edit it if needed. Preview checks the files together without saving. Check the account, total, cash, order range and position changes. For a new order label, check the proposed mapping against Barclays before accepting it. Existing order links stay intact. A disappeared holding needs review, even after a genuine sale. Never force a partial export. A successful update saves both files’ data together, not a bank login.{" "}
+            <ScopedLink className={linkClass} to="/data?tab=import">Review Barclays exports</ScopedLink>
+          </Question>
+          <Question title="How do I find the latest Barclays files?">
+            On the Barclays import form, drop a folder, or use Scan folder where available. Only original LoadDocstore XLS names in that folder are checked, not subfolders. Chrome may block Downloads itself. Use Choose XLS files to select several together, including renamed files. The browser checks workbook labels locally and suggests the most recently modified file of each type. Use Replace to override either one. The suggested valuation date comes from the holdings file’s last modification in UK time, not a date verified by Barclays. A copy or late download can change it. Use file date restores the suggestion. Changing only the orders file keeps your correction. Only the selected pair is sent when you preview.
           </Question>
           <Question title="Which return am I looking at?">
             Actual-portfolio performance uses snapshot boundaries and a flow-adjusted Modified Dietz estimate,

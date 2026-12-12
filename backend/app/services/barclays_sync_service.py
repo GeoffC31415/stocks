@@ -21,7 +21,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AccountAlias, HoldingSnapshot, Instrument, OrderImportBatch
-from app.services.barclays_order_parser import ParsedOrderRow, parse_barclays_order_xls_bytes
+from app.services.barclays_order_parser import (
+    DRIP_THRESHOLD_GBP,
+    ParsedOrderRow,
+    parse_barclays_order_xls_bytes,
+)
 from app.services.barclays_parser import ParsedHoldingRow, parse_barclays_xls_bytes
 from app.services.import_service import import_holding_snapshot, resolve_account_name
 from app.services.order_service import ingest_parsed_orders
@@ -60,7 +64,10 @@ class ValidatedPair:
 
 
 def _rows(workbook, required: set[str]) -> list[dict]:
-    table = workbook.get_sheet_by_index(0).to_python()
+    sheet = workbook.get_sheet_by_index(0)
+    if sheet.width > 64 or sheet.height > 20000 or sheet.width * sheet.height > 400000:
+        raise BarclaysPairError("Barclays export is too large to review.")
+    table = sheet.to_python()
     for index, row in enumerate(table[:6]):
         header = [str(cell).strip().lower() for cell in row]
         if required <= set(header):
@@ -156,7 +163,13 @@ def _validate_orders(rows: list[dict], account: str, as_of: dt.date) -> int:
     return cancelled
 
 
-def validate_pair(holdings: bytes, orders: bytes, *, as_of: dt.date) -> ValidatedPair:
+def validate_pair(
+    holdings: bytes,
+    orders: bytes,
+    *,
+    as_of: dt.date,
+    drip_threshold_gbp: float = DRIP_THRESHOLD_GBP,
+) -> ValidatedPair:
     try:
         hw = CalamineWorkbook.from_filelike(io.BytesIO(holdings))
         ow = CalamineWorkbook.from_filelike(io.BytesIO(orders))
@@ -181,7 +194,7 @@ def validate_pair(holdings: bytes, orders: bytes, *, as_of: dt.date) -> Validate
         _validate_holdings(holding_rows)
         cancelled = _validate_orders(order_rows, hw.sheet_names[0], as_of)
         h, _ = parse_barclays_xls_bytes(holdings, default_as_of_date=as_of)
-        o = parse_barclays_order_xls_bytes(orders)
+        o = parse_barclays_order_xls_bytes(orders, drip_threshold_gbp=drip_threshold_gbp)
         if len(h) != len(holding_rows) or len(o) + cancelled != len(order_rows):
             raise BarclaysPairError("Barclays export contains unrepresented rows.")
         return ValidatedPair(hw.sheet_names[0], h, o, cancelled)
@@ -204,96 +217,116 @@ async def import_pair(
     if session.new or session.dirty or session.deleted:
         raise BarclaysPairError("Barclays pair import requires a clean session.")
     connection = await session.connection()
+    try:
+        async with AsyncSession(
+            bind=connection, expire_on_commit=False, join_transaction_mode="rollback_only"
+        ) as worker:
+            result = await stage_pair(worker, pair, orders, as_of=as_of)
+            await worker.commit()
+        await session.commit()
+    except BaseException:
+        await session.rollback()
+        raise
+    return result
+
+
+async def stage_pair(
+    worker: AsyncSession,
+    pair: ValidatedPair,
+    orders: bytes,
+    *,
+    as_of: dt.date,
+    manual_holdings: bytes | None = None,
+) -> dict:
+    """Stage a validated pair under the caller’s transaction, never committing it."""
     result = {
         "snapshot": "unchanged",
         "orders": "unchanged",
         "orders_imported": 0,
         "cancelled_orders": pair.cancelled_orders,
     }
-    try:
-        async with AsyncSession(
-            bind=connection, expire_on_commit=False, join_transaction_mode="rollback_only"
-        ) as worker:
-            canonical = await resolve_account_name(worker, pair.account_name)
-            latest = await get_latest_batch_for_account(worker, canonical)
-            if latest is None and not any(not row.is_cash for row in pair.holdings):
-                raise BarclaysPairError(
-                    "Barclays initial snapshot has no securities; operator review required."
-                )
-            if latest is not None:
-                if as_of < latest.as_of_date:
-                    raise BarclaysPairError("Barclays observation predates the latest snapshot.")
-                previous_identifiers = set(
-                    (
-                        await worker.scalars(
-                            select(Instrument.identifier)
-                            .join(HoldingSnapshot, HoldingSnapshot.instrument_id == Instrument.id)
-                            .where(
-                                HoldingSnapshot.import_batch_id == latest.id,
-                                Instrument.account_name == canonical,
-                            )
-                        )
-                    ).all()
-                )
-                if previous_identifiers - {row.identifier for row in pair.holdings}:
-                    # The export has no independently verified total/count. A
-                    # missing row alone cannot prove a sale or close a position.
-                    raise BarclaysPairError(
-                        "Barclays positions disappeared; operator review required."
-                    )
-            for name in {row.account_name for row in pair.orders}:
-                alias = await worker.scalar(
-                    select(AccountAlias).where(
-                        AccountAlias.source == "barclays_orders",
-                        AccountAlias.source_account_name == name,
+    canonical = await resolve_account_name(worker, pair.account_name)
+    latest = await get_latest_batch_for_account(worker, canonical)
+    if latest is None and not any(not row.is_cash for row in pair.holdings):
+        raise BarclaysPairError(
+            "Barclays initial snapshot has no securities; operator review required."
+        )
+    if latest is not None:
+        if as_of < latest.as_of_date:
+            raise BarclaysPairError("Barclays observation predates the latest snapshot.")
+        previous_identifiers = set(
+            (
+                await worker.scalars(
+                    select(Instrument.identifier)
+                    .join(HoldingSnapshot, HoldingSnapshot.instrument_id == Instrument.id)
+                    .where(
+                        HoldingSnapshot.import_batch_id == latest.id,
+                        Instrument.account_name == canonical,
                     )
                 )
-                if alias is None or alias.canonical_account_name != canonical:
-                    raise BarclaysPairError("Barclays order account alias needs review.")
-            # Daily observations remain distinct; same-day unchanged snapshots
-            # and provider row reorderings are idempotent. Scope is in each row.
-            payload = {
-                "provider": "barclays-live-v1",
-                "account": canonical,
-                "as_of": as_of.isoformat(),
-                "rows": sorted(
-                    [asdict(row) for row in pair.holdings], key=lambda row: row["identifier"]
-                ),
-            }
-            snapshot_hash = hashlib.sha256(
-                json.dumps(payload, sort_keys=True, allow_nan=False).encode()
-            ).hexdigest()
-            # Compare only the latest account observation: A -> B -> A is a
-            # new correction, not a historical duplicate. Retain its semantic
-            # hash even when an older observation had the same bytes/values.
-            if latest is None or latest.file_sha256 != snapshot_hash:
-                await import_holding_snapshot(
-                    worker,
-                    parsed_rows=pair.holdings,
-                    as_of_date=as_of,
-                    filename=f"barclays-holdings-{as_of.isoformat()}.xls",
-                    file_sha256=snapshot_hash,
-                    force=True,
-                    commit=False,
-                )
-                result["snapshot"] = "imported"
-            order_hash = hashlib.sha256(orders).hexdigest()
-            exists = await worker.scalar(
-                select(OrderImportBatch.id).where(OrderImportBatch.file_sha256 == order_hash)
+            ).all()
+        )
+        if previous_identifiers - {row.identifier for row in pair.holdings}:
+            # The export has no independently verified total/count. A
+            # missing row alone cannot prove a sale or close a position.
+            raise BarclaysPairError("Barclays positions disappeared; operator review required.")
+    for name in {row.account_name for row in pair.orders}:
+        alias = await worker.scalar(
+            select(AccountAlias).where(
+                AccountAlias.source == "barclays_orders",
+                AccountAlias.source_account_name == name,
             )
-            if exists is None:
-                _, count = await ingest_parsed_orders(
-                    worker,
-                    parsed=pair.orders,
-                    file_bytes=orders,
-                    filename=f"barclays-orders-{as_of.isoformat()}.xls",
-                    commit=False,
-                )
-                result["orders"] = "imported" if count else "unchanged"
-                result["orders_imported"] = count
-            await worker.commit()
-        await session.commit()
-    except BaseException:
-        await session.rollback()
-        raise
+        )
+        if alias is None or alias.canonical_account_name != canonical:
+            raise BarclaysPairError("Barclays order account alias needs review.")
+    # Daily observations remain distinct; same-day unchanged snapshots
+    # and provider row reorderings are idempotent. Scope is in each row.
+    payload = {
+        "provider": "barclays-live-v1",
+        "account": canonical,
+        "as_of": as_of.isoformat(),
+        "rows": sorted([asdict(row) for row in pair.holdings], key=lambda row: row["identifier"]),
+    }
+    snapshot_hash = hashlib.sha256(
+        json.dumps(payload, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+    # Compare only the latest account observation: A -> B -> A is a
+    # new correction, not a historical duplicate. Retain its semantic
+    # hash even when an older observation had the same bytes/values.
+    # Single-file web imports stored a raw digest, not a semantic one. Only the
+    # current account's latest observation on the exact same date can match it.
+    manual = manual_holdings is not None
+    same_legacy_file = (
+        manual_holdings is not None
+        and latest is not None
+        and latest.as_of_date == as_of
+        and latest.file_sha256 == hashlib.sha256(manual_holdings).hexdigest()
+    )
+    if not same_legacy_file and (latest is None or latest.file_sha256 != snapshot_hash):
+        await import_holding_snapshot(
+            worker,
+            parsed_rows=pair.holdings,
+            as_of_date=as_of,
+            filename=f"barclays-holdings-{as_of.isoformat()}.xls",
+            file_sha256=snapshot_hash,
+            force=True,
+            rematch_history=not manual,
+            commit=False,
+        )
+        result["snapshot"] = "imported"
+    order_hash = hashlib.sha256(orders).hexdigest()
+    exists = await worker.scalar(
+        select(OrderImportBatch.id).where(OrderImportBatch.file_sha256 == order_hash)
+    )
+    if exists is None:
+        _, count = await ingest_parsed_orders(
+            worker,
+            parsed=pair.orders,
+            file_bytes=orders,
+            filename=f"barclays-orders-{as_of.isoformat()}.xls",
+            match_new_only=manual,
+            commit=False,
+        )
+        result["orders"] = "imported" if count else "unchanged"
+        result["orders_imported"] = count
     return result

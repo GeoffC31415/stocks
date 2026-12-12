@@ -34,7 +34,6 @@ from app.services.order_service import (
     get_order_analytics,
     get_order_positions,
     import_hl_orders_csv,
-    import_order_history,
 )
 
 router = APIRouter(prefix="/api/orders", tags=["orders"])
@@ -42,45 +41,9 @@ router = APIRouter(prefix="/api/orders", tags=["orders"])
 _DRIP_DEFAULT = 1000.0
 
 
-@router.post("/import", response_model=OrderImportBatchOut, status_code=status.HTTP_201_CREATED)
-async def import_orders(
-    file: UploadFile = File(...),
-    drip_threshold: float = Form(default=_DRIP_DEFAULT),
-    force: bool = Form(default=False),
-    session: AsyncSession = Depends(get_session),
-) -> OrderImportBatchOut:
-    if not file.filename or not file.filename.lower().endswith(".xls"):
-        raise HTTPException(status_code=400, detail="Please upload a .xls file.")
-    payload = await file.read()
-    if not payload:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-
-    try:
-        batch, _ = await import_order_history(
-            session,
-            file_bytes=payload,
-            filename=file.filename,
-            drip_threshold_gbp=drip_threshold,
-            force=force,
-        )
-    except DuplicateOrderImportError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=f"This order history file was already imported (batch {exc.batch_id}).",
-        ) from exc
-    except Exception:
-        await session.rollback()
-        raise HTTPException(
-            status_code=400,
-            detail="Import failed. Check the broker file format and try again.",
-        ) from None
-
-    return OrderImportBatchOut(
-        id=batch.id,
-        created_at=batch.created_at,
-        filename=batch.filename,
-        row_count=batch.row_count,
-    )
+@router.post("/import")
+async def retired_orders():
+    raise HTTPException(410, "Use the Barclays two-file review instead.")
 
 
 @router.post("/import/hl", response_model=OrderImportBatchOut, status_code=status.HTTP_201_CREATED)

@@ -24,8 +24,12 @@ export function SyncEvidence({report,compact=false,unavailable=false,onRetry}:{r
  return <div aria-label="Refresh evidence" className="space-y-2 break-words text-xs text-slate-300">
   {unavailable && <div role="alert"><p>Refresh status unavailable{data ? " — showing cached evidence; current status is unknown." : "."}</p>{onRetry && <button type="button" className="min-h-11 min-w-11 underline" onClick={onRetry}>Retry refresh status</button>}</div>}
   {(data || !unavailable) && <p>{unavailable ? "Cached refresh outcome" : "Refresh outcome"}: {outcome}</p>}
-  {(data || !unavailable) && !compact && <><p>Successful checks do not prove a new valuation or complete transaction coverage.</p>
-  <p>Coverage describes the retained verified observation; current status and reason may report a newer failed attempt.</p>
-  {rows.length ? <ul className="space-y-2">{rows.map(({name,evidence:row})=><li key={name}><p className="font-medium">{name}: {row.status??'Unreported'}</p><p>Checked: {date(row.verified_at)}</p><p>Valuation: {date(row.valuation_at)}</p><p>Attempt: {date(row.last_attempt_at)}</p><p>Coverage: {row.coverage??'unknown'}</p><p>Reason: {row.reason_code??'Not reported'}</p><p>Action: {row.action_code??'Not reported'}</p></li>)}</ul>:<p>Per-section checked, valuation, attempt and coverage evidence is not reported by this server.</p>}</>}
+  {(data || !unavailable) && !compact && <>
+  <details className="py-1">
+   <summary className="cursor-pointer py-1 text-sky-200">What do the dates mean?</summary>
+   <p>Successful checks do not prove a new valuation or complete transaction coverage.</p>
+   <p>Coverage describes the retained verified observation; the latest attempt can fail without replacing it.</p>
+  </details>
+  {rows.length ? <ul className="space-y-2">{rows.map(({name,evidence:row})=><li key={name}><p className="font-medium">{name}: {row.status??'Unreported'}</p><p>Checked: {date(row.verified_at)}</p><p>Valuation: {date(row.valuation_at)}</p><p>Attempt: {date(row.last_attempt_at)}</p><p>Coverage: {row.coverage??'unknown'}</p><p>Reason: {row.reason_code??'Not reported'}</p><p>Action: {row.action_code??'Not reported'}</p></li>)}</ul>:<p>No section dates or coverage reported.</p>}</>}
  </div>;
 }
