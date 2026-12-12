@@ -48,7 +48,7 @@ export function PortfolioReturnCard({ summary, loading = false, error = false, o
       label="Estimated money-weighted return"
       value={formatted}
       tone={returnPct >= 0 ? "pos" : "neg"}
-      sub={<>Cumulative, not annualised · {period} · {summary.method}
+      sub={<>Cumulative, not annualised · {period}
         <MetricInfo label="money-weighted return" topic="moneyWeighted" context={`${period} · ${summary.method}`} />
       </>}
       icon={<Percent size={14} />}

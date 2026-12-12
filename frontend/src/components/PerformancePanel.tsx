@@ -22,6 +22,7 @@ import { SegmentedControl } from "./SegmentedControl";
 import { AnalysisStatus } from "./AnalysisStatus";
 import { SectionHeader } from "./SectionHeader";
 import { ChartTooltip } from "./ChartTooltip";
+import { MeasurementLayer, MeasurementReadout, usePerformanceMeasure } from "./PerformanceMeasure";
 import { categoryColor, chartTheme } from "../lib/chartTheme";
 import { compactGbp, signedGbp, toGbp } from "../lib/formatters";
 import { MetricInfo } from "./MetricInfo";
@@ -112,7 +113,7 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
           (focusStart == null || row.chartTime >= focusStart) && (focusEnd == null || row.chartTime <= focusEnd)),
       benchSymbols: Array.from(new Set(benchmarks.map((b) => b.symbol))),
     };
-  }, [perf, chainAvailable, focusStart, focusEnd]);
+  }, [perf, chainAvailable, focusStart, focusEnd, accountName, period]);
 
   // Flow-adjusted drawdown area (negative, filled below 0).
   const drawdownData = useMemo(() => {
@@ -152,6 +153,7 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
     return rebaseRowsToGbp(chartData.rows, startGbp, chartData.benchSymbols);
   }, [chartData, scale, startGbp]);
 
+  const measure = usePerformanceMeasure(chartData.rows, startGbp);
   const activeValues = displayRows.flatMap((row) => [
     row.flowAdjusted, ...(showRaw ? [row.rawValue] : []),
     ...(scale === "index" ? chartData.benchSymbols.map((symbol) => row[benchKey(symbol)]) : []),
@@ -211,7 +213,8 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
   // Missing flow-adjusted metrics must never be replaced with raw account returns.
   const metric = (key: PerformanceMetricKey) => performanceMetric(perf, key);
   const value = (key: PerformanceMetricKey) => chainAvailable && metric(key).status === "available" ? metric(key).value : null;
-  const reasons = (key: PerformanceMetricKey) => !chainAvailable ? Array.from(new Map([...(chainMetric?.reasons ?? []), ...metric(key).reasons].map(reason=>[reason.code+reason.message,reason])).values()) : metric(key).reasons;
+  const reasons = (key: PerformanceMetricKey) => metric(key).reasons.filter(reason =>
+    chainAvailable || !chainMetric?.reasons.some(main => main.message === reason.message));
   const headlineReturn = value("total_return_pct");
   const headlineAnn = value("annualised_return_pct");
   const headlineVol = value("annualised_volatility_pct");
@@ -219,6 +222,16 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
   const headlineSortino = value("sortino_ratio");
   const headlineDrawdown = value("max_drawdown_pct");
 
+  // Only move known boilerplate. New provider warnings stay in the open.
+  const methodPrefixes = [
+    "Accounts with synced cash history use", "Accounts without synced cash history retain",
+    "Opening-date cash flows are assumed", "Worker valuation timing bounds",
+    "Returns are flow-adjusted:", "Annualised flow-adjusted return is unavailable",
+    "At least two interval returns", "No downside intervals", "Zero interval-return variance",
+  ];
+  const notes = [...new Set((flow?.notes ?? []).filter(note => note !== "flow-adjusted"))];
+  const routine = notes.filter(note => methodPrefixes.some(prefix => note.startsWith(prefix)));
+  const warnings = notes.filter(note => !routine.includes(note));
   const windowLabel =
     perf.period_start && perf.period_end
       ? `${perf.period_start} → ${perf.period_end}`
@@ -227,112 +240,19 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
   return (
     <div className={compact ? "min-w-0" : "surface-card p-4"}>
       <SectionHeader title="Performance"
-        description={compact ? undefined : <>Growth and risk for {windowLabel || "the selected period"}. Returns and risk ratios are flow-adjusted, using observed snapshots and order-derived flow assumptions.</>}
         actions={<SegmentedControl layoutId="perf-period-pill" size="sm" value={period}
           onChange={(p) => setPeriod(p)} segments={PERIOD_SEGMENTS} />} />
 
       {focusWindow && <p className="mt-3 text-sm text-cyan-200">Chart zoom: {focusWindow.start} – {focusWindow.end}. All metrics still describe the full selected performance period.</p>}
 
-      {/* Cash-flow strip: the money that moved during the window */}
-      {!compact && flow && flow.contributions_gbp != null && flow.withdrawals_gbp != null && flow.net_external_flow_gbp != null && (
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs">
-          <span className="font-semibold uppercase tracking-wide text-slate-400">
-            Cash flows
-          </span>
-          <span className="text-emerald-300">
-            {signedGbp(flow.contributions_gbp)} in
-          </span>
-          <span className="text-rose-300">
-            {signedGbp(-flow.withdrawals_gbp)} out
-          </span>
-          <span className="text-slate-300">
-            net {signedGbp(flow.net_external_flow_gbp)}
-          </span>
-          {hasFlow ? (
-            <span className="text-slate-500">
-              {perf.total_return_pct != null && flow.total_return_pct != null ? (
-                <>
-                  raw value growth {fmtPct(perf.total_return_pct)} → flow-adjusted{" "}
-                  <span className="text-slate-300">{fmtPct(flow.total_return_pct)}</span>
-                </>
-              ) : (
-                "netted out of the return above"
-              )}
-            </span>
-          ) : null}
-        </div>
-      )}
-
       {compact && !chainAvailable && <div className="mt-3"><AnalysisStatus kind="unavailable"
         title="Investment return unavailable" reasons={chainMetric?.reasons.slice(0, 1)} /></div>}
-      {!compact && <div className="mt-4 space-y-2">
+      {!compact && <div className="mt-2 space-y-1 text-xs">
         {!chainAvailable && <AnalysisStatus kind="unavailable"
-          title="Flow-adjusted performance unavailable for this window. Raw account values are not a substitute for investment returns."
-          reasons={chainMetric?.reasons} />}
-        {perf.scope?.warnings.map((warning) => <p key={warning} className="text-sm text-amber-200">{warning}</p>)}
-        {(flow?.notes ?? []).filter((note) => note !== "flow-adjusted").map((note) => <p key={note} className="text-xs text-slate-300">{note}</p>)}
-        <p className="text-xs text-slate-400">Covered valuation dates: {windowLabel} · {perf.growth_curve.length} sparse snapshot observations, not daily measurements.</p>
-        <p className="text-xs text-amber-200">Carried-forward account valuations may mask changes between snapshots. Trade-derived proxy flows are assumptions, not confirmed deposits or withdrawals; synced external flows are used where available.</p>
-
-        <p className="text-xs text-slate-400">{flow?.method ?? "Chain-linked interval Modified Dietz"}{chainAvailable && <> · {chainMetric.observations} adjusted snapshot observations</>} · {windowLabel}. Risk-free assumption: {perf.risk_free_annual_pct}%.</p>
-      </div>}
-      {!compact && <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <MetricTile
-          infoKey="totalReturn" context={windowLabel}
-          label="Snapshot investment return"
-          value={fmtPct(headlineReturn)}
-          reasons={reasons("total_return_pct")}
-          sub={
-            flow && perf.total_return_pct != null
-              ? `raw ${fmtPct(perf.total_return_pct)}`
-              : `£${Math.round(perf.start_value_gbp ?? 0).toLocaleString()} → £${Math.round(perf.end_value_gbp ?? 0).toLocaleString()}`
-          }
-          tone={sign(headlineReturn)}
-        />
-        <MetricTile
-          infoKey="annualised" context={windowLabel}
-          label="Annualised"
-          value={fmtPct(headlineAnn)}
-          reasons={reasons("annualised_return_pct")}
-          sub="CAGR over window"
-          tone={sign(headlineAnn)}
-        />
-        <MetricTile
-          infoKey="volatility" context={windowLabel}
-          label="Volatility"
-          value={fmtPct(headlineVol)}
-          reasons={reasons("annualised_volatility_pct")}
-          sub="Annualised std. dev."
-          tone="muted"
-        />
-        <MetricTile
-          infoKey="sharpe" context={`${windowLabel} · risk-free assumption ${perf.risk_free_annual_pct}%`}
-          label="Sharpe"
-          value={fmtRatio(headlineSharpe)}
-          reasons={reasons("sharpe_ratio")}
-          sub={`Risk-free assumption ${perf.risk_free_annual_pct}%`}
-          tone={sign(headlineSharpe)}
-        />
-        <MetricTile
-          infoKey="sortino" context={`${windowLabel} · risk-free assumption ${perf.risk_free_annual_pct}%`}
-          label="Sortino"
-          value={fmtRatio(headlineSortino)}
-          reasons={reasons("sortino_ratio")}
-          sub="Downside-adjusted"
-          tone={sign(headlineSortino)}
-        />
-        <MetricTile
-          infoKey="maxDrawdown" context={windowLabel}
-          label="Max drawdown"
-          value={fmtPct(headlineDrawdown)}
-          reasons={reasons("max_drawdown_pct")}
-          sub={
-            perf.max_drawdown_raw_pct != null
-              ? `flow-adjusted · raw ${fmtPct(perf.max_drawdown_raw_pct)}`
-              : "flow-adjusted, peak to trough"
-          }
-          tone={sign(headlineDrawdown)}
-        />
+          title="Flow-adjusted performance unavailable for this window." reasons={chainMetric?.reasons} />}
+        <p className="num text-slate-400">{windowLabel} · {chainAvailable ? chainMetric.observations : 0} of {perf.growth_curve.length} snapshots used</p>
+        {[...new Set([...(perf.scope?.warnings ?? []), ...warnings])].map(note =>
+          <p key={note} className="text-amber-200">{note}</p>)}
       </div>}
 
       {!compact && <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -353,7 +273,8 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
           ]} />}
       </div>}
 
-      {chainAvailable && <div id="performance-chart" role="region" aria-label="Snapshot performance chart" className="mt-2 h-56 overflow-hidden">
+      {chainAvailable && <div id="performance-chart" role="region" aria-label="Snapshot performance chart" className="mt-2 h-56 select-none overflow-hidden"
+        style={{ touchAction: measure.points.length >= 2 ? "pan-y pinch-zoom" : "auto" }}>
         <ResponsiveContainer width="100%" height="100%" onResize={(width) => setChartWidth(width)}>
           <AreaChart data={displayRows} margin={{ top: onEventDateSelect && markers.length ? 56 : 8, right: 36, bottom: 2, left: 4 }}>
             <defs>
@@ -386,7 +307,8 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
               axisLine={false}
               width={scale === "index" ? 42 : 58}
             />
-            <Tooltip
+            <MeasurementLayer {...measure} />
+            <Tooltip active={measure.range ? false : undefined}
               content={<ChartTooltip formatLabel={(label) => typeof label === "number" ? formatChartTooltipDay(label) : String(label ?? "")}
                 formatValue={(value) => value != null ? (scale === "index" ? indexFmt.format(value) : toGbp(value)) : "—"} />}
               cursor={{ stroke: "rgba(255,255,255,0.2)", strokeDasharray: 2 }}
@@ -438,6 +360,7 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
         </ResponsiveContainer>
       </div>}
 
+      {chainAvailable && <MeasurementReadout {...measure} />}
       {compact && chainAvailable && chainMetric.observations < perf.growth_curve.length &&
         <div className="flex items-center gap-1 text-xs text-amber-200">
           <span>{chainMetric.observations} of {perf.growth_curve.length} snapshots used</span>
@@ -526,10 +449,103 @@ export function PerformancePanel({ accountName, compact = false, focusWindow, ti
         {scale === "absolute" && benchmarkReturns.length > 0 && (
           <span className="text-slate-600">Benchmarks are price indices, shown only in the index view.</span>
         )}
-        {!compact && <span className="text-slate-600">
-          Snapshot observations, not a measured daily path. Cash added or withdrawn is netted out. Toggle the dashed raw value to see the unadjusted account curve.
-        </span>}
       </div>
+
+      {/* Cash-flow strip: the money that moved during the window */}
+      {!compact && flow && flow.contributions_gbp != null && flow.withdrawals_gbp != null && flow.net_external_flow_gbp != null && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs">
+          <span className="font-semibold uppercase tracking-wide text-slate-400">
+            Cash flows · estimated where needed
+          </span>
+          <span className="text-emerald-300">
+            {signedGbp(flow.contributions_gbp)} in
+          </span>
+          <span className="text-rose-300">
+            {signedGbp(-flow.withdrawals_gbp)} out
+          </span>
+          <span className="text-slate-300">
+            net {signedGbp(flow.net_external_flow_gbp)}
+          </span>
+          {hasFlow ? (
+            <span className="text-slate-500">
+              {perf.total_return_pct != null && flow.total_return_pct != null ? (
+                <>
+                  raw value growth {fmtPct(perf.total_return_pct)} → flow-adjusted{" "}
+                  <span className="text-slate-300">{fmtPct(flow.total_return_pct)}</span>
+                </>
+              ) : (
+                "included in the flow estimate"
+              )}
+            </span>
+          ) : null}
+        </div>
+      )}
+      {!compact && <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <MetricTile
+          infoKey="totalReturn" context={windowLabel}
+          label="Snapshot investment return"
+          value={fmtPct(headlineReturn)}
+          reasons={reasons("total_return_pct")}
+          sub={
+            flow && perf.total_return_pct != null
+              ? `raw ${fmtPct(perf.total_return_pct)}`
+              : `£${Math.round(perf.start_value_gbp ?? 0).toLocaleString()} → £${Math.round(perf.end_value_gbp ?? 0).toLocaleString()}`
+          }
+          tone={sign(headlineReturn)}
+        />
+        <MetricTile
+          infoKey="annualised" context={windowLabel}
+          label="Annualised"
+          value={fmtPct(headlineAnn)}
+          reasons={reasons("annualised_return_pct")}
+          sub="CAGR over window"
+          tone={sign(headlineAnn)}
+        />
+        <MetricTile
+          infoKey="volatility" context={windowLabel}
+          label="Volatility"
+          value={fmtPct(headlineVol)}
+          reasons={reasons("annualised_volatility_pct")}
+          sub="Annualised std. dev."
+          tone="muted"
+        />
+        <MetricTile
+          infoKey="sharpe" context={`${windowLabel} · risk-free assumption ${perf.risk_free_annual_pct}%`}
+          label="Sharpe"
+          value={fmtRatio(headlineSharpe)}
+          reasons={reasons("sharpe_ratio")}
+          sub={`Risk-free assumption ${perf.risk_free_annual_pct}%`}
+          tone={sign(headlineSharpe)}
+        />
+        <MetricTile
+          infoKey="sortino" context={`${windowLabel} · risk-free assumption ${perf.risk_free_annual_pct}%`}
+          label="Sortino"
+          value={fmtRatio(headlineSortino)}
+          reasons={reasons("sortino_ratio")}
+          sub="Downside-adjusted"
+          tone={sign(headlineSortino)}
+        />
+        <MetricTile
+          infoKey="maxDrawdown" context={windowLabel}
+          label="Max drawdown"
+          value={fmtPct(headlineDrawdown)}
+          reasons={reasons("max_drawdown_pct")}
+          sub={
+            perf.max_drawdown_raw_pct != null
+              ? `flow-adjusted · raw ${fmtPct(perf.max_drawdown_raw_pct)}`
+              : "flow-adjusted, peak to trough"
+          }
+          tone={sign(headlineDrawdown)}
+        />
+      </div>}
+      {!compact && <details className="mt-3 border-t tufte-rule text-xs text-slate-300">
+        <summary className="cursor-pointer py-3 font-medium text-sky-200">Calculation notes</summary>
+        <div className="space-y-2">
+          <p>{flow?.method ?? "Chain-linked interval Modified Dietz"} · Risk-free assumption: {perf.risk_free_annual_pct}%.</p>
+          <p>Snapshots are not daily prices. Older account values may be carried forward. The dashed line includes deposits and withdrawals.</p>
+          {routine.map(note => <p key={note}>{note}</p>)}
+        </div>
+      </details>}
     </div>
   );
 }

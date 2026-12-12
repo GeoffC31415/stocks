@@ -30,15 +30,10 @@ export function PortfolioWorkspace() {
         tabIndex={0}
         className="space-y-4"
       >
-        <p className="border-l border-white/[0.14] pl-2.5 text-[11px] text-slate-400">
-          {tab === "performance"
-            ? "Performance uses the shared period and disclosed covered valuation dates."
-            : tab === "income"
-              ? "Income compares calendar year to date with the same calendar period last year, not the performance period. Recorded purchases do not prove complete dividend coverage."
-              : tab === "returns"
-                ? "Holding returns use recorded lifetime transactions and current values, not the performance period."
-                : "Current holdings, allocation and groups use latest account snapshots, not the performance period."}
-        </p>
+        {tab !== "performance" && <p className="text-xs text-slate-400">
+          {tab === "income" ? "Year to date · reinvestment proxy, not all dividends"
+            : tab === "returns" ? "Lifetime transactions · current values" : "Latest snapshots · independent of performance period"}
+        </p>}
         {tab === "performance" ? (
           <PerformanceWorkspace />
         ) : tab === "returns" ? (
