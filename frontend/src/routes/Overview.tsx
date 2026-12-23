@@ -221,7 +221,7 @@ export function Overview() {
 
       {/* Main Tufte Workbench: Left = Small-Multiples Performance+DD + Decomposition Tables; Right = Attribution Bridge & Movers */}
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.72fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-5 [container-type:inline-size]">
           <div>
             <PerformancePanel accountName={account} compact />
             <div className="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
@@ -231,11 +231,11 @@ export function Overview() {
             </div>
           </div>
 
-          {/* Hairline Dual Decomposition Strip: Allocation + Accounts side-by-side */}
-          <div className="grid gap-6 border-t border-white/[0.09] pt-4 md:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+          {/* Use the workbench column width, which also changes when attribution moves beside it. */}
+          <div className="grid gap-6 border-t border-white/[0.09] pt-4 [@container_(min-width:46rem)]:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
             <section className="min-w-0" aria-labelledby="allocation-brief-title">
-              <div className="flex items-baseline justify-between gap-2 pb-2">
-                <div className="flex items-baseline gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 pb-2">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <h2 id="allocation-brief-title" className="tufte-label text-slate-200">
                     Allocation (ex-cash)
                   </h2>
@@ -251,7 +251,7 @@ export function Overview() {
                 <thead>
                   <tr className="border-b border-white/[0.09] text-[10px] uppercase tracking-[0.06em] text-slate-500">
                     <th className="py-1 text-left font-medium">Category</th>
-                    <th className="w-24 px-2 py-1 text-left font-medium" aria-hidden="true">Dist.</th>
+                    <th className="w-[16%] px-2 py-1 text-left font-medium" aria-hidden="true">Dist.</th>
                     <th className="py-1 text-right font-medium">Wt</th>
                     <th className="py-1 pl-3 text-right font-medium">Value</th>
                     <th className="py-1 pl-3 text-right font-medium">Drift</th>
@@ -263,9 +263,9 @@ export function Overview() {
                     return (
                       <tr key={`${row.label}-${index}`} className="border-b border-white/[0.05] last:border-0">
                         <td className="py-1.5 pr-2">
-                          <span className="flex items-center gap-1.5 text-slate-200">
-                            <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                            <span className="truncate">{row.label}</span>
+                          <span className="flex items-start gap-1.5 text-slate-200">
+                            <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{row.label}</span>
                           </span>
                         </td>
                         <td className="px-2 py-1.5" aria-hidden="true">
@@ -276,9 +276,9 @@ export function Overview() {
                             />
                           </div>
                         </td>
-                        <td className="num py-1.5 text-right text-slate-200">{row.weight_pct.toFixed(1)}%</td>
-                        <td className="num py-1.5 pl-3 text-right text-slate-400">{toGbp(row.value_gbp)}</td>
-                        <td className={`num py-1.5 pl-3 text-right ${
+                        <td className="num whitespace-nowrap py-1.5 text-right text-slate-200">{row.weight_pct.toFixed(1)}%</td>
+                        <td className="num whitespace-nowrap py-1.5 pl-3 text-right text-slate-400">{toGbp(row.value_gbp)}</td>
+                        <td className={`num whitespace-nowrap py-1.5 pl-3 text-right ${
                           row.drift_pct == null ? "text-slate-600" : Math.abs(row.drift_pct) >= 1.5 ? "text-amber-300" : "text-slate-500"
                         }`}>
                           {row.drift_pct == null ? "—" : `${row.drift_pct > 0 ? "+" : ""}${row.drift_pct.toFixed(1)}pp`}
@@ -299,7 +299,7 @@ export function Overview() {
                 <thead>
                   <tr className="border-b border-white/[0.09] text-[10px] uppercase tracking-[0.06em] text-slate-500">
                     <th className="py-1 text-left font-medium">Account</th>
-                    <th className="w-20 px-2 py-1 text-left font-medium" aria-hidden="true">Share</th>
+                    <th className="w-[20%] px-2 py-1 text-left font-medium" aria-hidden="true">Share</th>
                     <th className="py-1 text-right font-medium">Wt</th>
                     <th className="py-1 pl-3 text-right font-medium">Value</th>
                   </tr>
@@ -315,8 +315,8 @@ export function Overview() {
                           <div className="h-full bg-sky-400/75" style={{ width: `${(acct.pct / maxAcctPct) * 100}%` }} />
                         </div>
                       </td>
-                      <td className="num py-1.5 text-right text-slate-400">{acct.pct.toFixed(1)}%</td>
-                      <td className="num py-1.5 pl-3 text-right text-slate-200">{toGbp(acct.val)}</td>
+                      <td className="num whitespace-nowrap py-1.5 text-right text-slate-400">{acct.pct.toFixed(1)}%</td>
+                      <td className="num whitespace-nowrap py-1.5 pl-3 text-right text-slate-200">{toGbp(acct.val)}</td>
                     </tr>
                   ))}
                 </tbody>

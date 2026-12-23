@@ -58,16 +58,16 @@ export function AttributionSummaryCard({
             return (
               <li key={row.instrument_id}>
                 <a
-                  className="-mx-1.5 flex items-center justify-between gap-2.5 px-1.5 py-1.5 text-xs transition-colors hover:bg-white/[0.03] focus-visible:outline"
+                  className="flex items-center justify-between gap-2.5 py-1.5 text-xs transition-colors hover:bg-white/[0.03] focus-visible:outline"
                   href={scopedNavigationUrl(`/activity?tab=changes&${params}`, search)}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5">
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <div className="flex flex-wrap items-baseline gap-x-1.5">
                       <span className="num text-[11px] font-semibold text-white">{row.identifier}</span>
                       <span className="text-[10px] text-slate-500">{row.account_name}</span>
                     </div>
                     <p
-                      className="truncate text-[11px] text-slate-400"
+                      className="text-[11px] text-slate-400"
                       title={`${row.security_name} · ${row.identifier} · ${row.account_name}`}
                     >
                       {row.security_name}
@@ -81,7 +81,7 @@ export function AttributionSummaryCard({
                       />
                     </div>
                     <span
-                      className={`num w-16 text-right font-medium ${pos ? "text-pos" : "text-neg"}`}
+                      className={`num min-w-16 whitespace-nowrap text-right font-medium ${pos ? "text-pos" : "text-neg"}`}
                     >
                       {signedGbp(row.estimated_market_movement_gbp)}
                     </span>
@@ -99,7 +99,7 @@ export function AttributionSummaryCard({
 
   return (
     <section className="min-w-0" aria-labelledby="attribution-title">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <div>
           <h2 id="attribution-title" className="tufte-label text-slate-200">
             What changed

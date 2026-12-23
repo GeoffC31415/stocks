@@ -63,12 +63,15 @@ FIXTURES.update({
 })
 BANNER='<div style="padding:12px;background:#78350f;color:#fef3c7;font:600 14px system-ui">DEMO / SYNTHETIC DATA — isolated GET-only preview. No broker or database connection. Production UI preservation candidate; not a deployment.</div>'
 class Handler(SimpleHTTPRequestHandler):
+ def __init__(self,*args,fixtures=FIXTURES,**kwargs):
+  self.fixtures=fixtures
+  super().__init__(*args,**kwargs)
  def send_json(self,body,status=200):
   raw=json.dumps(body).encode();self.send_response(status);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
  def do_GET(self):
   url=urlsplit(self.path);path=url.path
   if path.startswith('/api/'):
-   if path in FIXTURES:return self.send_json(FIXTURES[path])
+   if path in self.fixtures:return self.send_json(self.fixtures[path])
    return self.send_json({'detail':'No synthetic fixture for this read. No live request was made.'},404)
   target=pathlib.Path(self.translate_path(path))
   if target.is_file() and target.suffix!='.html':return super().do_GET()
@@ -81,8 +84,8 @@ class Handler(SimpleHTTPRequestHandler):
  do_POST=do_PATCH=do_PUT=do_DELETE=mutation
  def log_message(self,*args):pass
 
-def make_server(root,port):
- return ThreadingHTTPServer(('127.0.0.1',port),partial(Handler,directory=str(root)))
+def make_server(root,port,*,fixtures=FIXTURES):
+ return ThreadingHTTPServer(('127.0.0.1',port),partial(Handler,directory=str(root),fixtures=fixtures))
 if __name__=='__main__':
  parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--dist',required=True,type=pathlib.Path);parser.add_argument('--port',type=int,default=8794);args=parser.parse_args()
  if not (args.dist/'index.html').is_file():parser.error('Build into an isolated directory first.')

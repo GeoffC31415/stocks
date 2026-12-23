@@ -105,13 +105,13 @@ export function Topbar() {
           {accountOptions.length > 1 ? (
             <>
               <label className="sr-only" htmlFor="mobile-account-filter">Account</label>
-              <div className="relative md:hidden">
+              <div className="relative min-w-0 max-w-full md:hidden">
                 <select
                   id="mobile-account-filter"
                   aria-label="Account"
                   value={accountFilter}
                   onChange={(event) => setAccountFilter(event.target.value)}
-                  className="min-h-7 appearance-none rounded-sm border border-white/[0.1] bg-white/[0.03] py-0.5 pl-2 pr-6 text-[11px] font-medium text-slate-200"
+                  className="min-h-7 max-w-full truncate appearance-none rounded-sm border border-white/[0.1] bg-white/[0.03] py-0.5 pl-2 pr-6 text-[11px] font-medium text-slate-200"
                 >
                   {accountOptions.map((opt) => (
                     <option key={opt.key} value={opt.key}>{opt.label}</option>
